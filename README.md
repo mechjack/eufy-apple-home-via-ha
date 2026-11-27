@@ -12,6 +12,7 @@ credits and star their repos.
 > HomeBase; HA OS). **Tested versions:** eufy-sdk bridge add-on **0.8.2** (ha-eufy-sdk-addon) with **eufy-sdk 0.5.0**,
 > integration **ha-eufy-sdk 0.7.0** — the local patches match exactly these; newer releases may already include fixes.
 > Best-effort documentation — no support promised, but [contributions are very welcome](#call-for-collaboration).
+> 💬 Questions & discussion: [HA Community thread](https://community.home-assistant.io/t/eufy-locks-doorbells-with-no-homekit-matter-apple-home-via-home-assistant-c30-c33-e330-e340-guide-fixes/1036927).
 
 ## Is this for you?
 
@@ -117,7 +118,7 @@ If you found this while searching — you can help make Eufy-in-Apple-Home bette
    become unnecessary.
 4. **Gaps:** E330 camera, two-way talk, HKSV ideas.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Discussion: [Home Assistant Community thread](https://community.home-assistant.io/t/eufy-locks-doorbells-with-no-homekit-matter-apple-home-via-home-assistant-c30-c33-e330-e340-guide-fixes/1036927).
 
 ## Credits
 This is documentation and small patches on top of other people's work. **All the hard parts are theirs:**
