@@ -1,0 +1,35 @@
+name: Device report
+description: Tell us how a Eufy device behaves on this route (HA → Apple Home)
+title: "[Device] <model> — <works / partly / doesn't work>"
+labels: [device-report]
+body:
+  - type: markdown
+    attributes:
+      value: "Please **don't include serial numbers, emails, IPs or addresses**. Redact logs before pasting."
+  - type: input
+    id: model
+    attributes: {label: Model (e.g. Smart Lock C30 / T85D0C), placeholder: "Video Doorbell E340 (T8214)"}
+    validations: {required: true}
+  - type: input
+    id: versions
+    attributes: {label: "Versions (bridge add-on, eufy-sdk, ha-eufy-sdk, HA)"}
+  - type: dropdown
+    id: hub
+    attributes: {label: Connected via, options: [Standalone Wi-Fi, HomeBase 3, Other HomeBase, Not sure]}
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works in Apple Home?
+      options:
+        - label: Lock / unlock
+        - label: Lock state updates after manual use
+        - label: Doorbell ring notification
+        - label: Camera snapshot
+        - label: Live view
+        - label: Battery level
+  - type: dropdown
+    id: push
+    attributes: {label: "Does the lock send live state (`push in: lockState` in the bridge log)?", options: [Yes, Rarely, Never, Not a lock, Don't know]}
+  - type: textarea
+    id: notes
+    attributes: {label: Notes / redacted logs}

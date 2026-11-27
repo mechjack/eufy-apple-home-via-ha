@@ -1,0 +1,97 @@
+# Example: Eufy devices → Apple Home via HA's HomeKit Bridge (one accessory-mode instance per lock/camera).
+# Adjust entity IDs to yours. Put this in a package (configuration.yaml: homeassistant: packages: !include_dir_named packages).
+# The doorbell still comes from the bridge's saved copy, so Apple Home's snapshot polling never wakes it;
+# live view wakes it only while watched. HomeKit Secure Video is not supported by HomeKit Bridge.
+homekit:
+  - name: Eufy Front Doorbell
+    port: 21080
+    mode: accessory
+    filter:
+      include_entities:
+        - camera.front_doorbell
+    entity_config:
+      camera.front_doorbell:
+        name: Front Doorbell
+        linked_doorbell_sensor: binary_sensor.front_doorbell_ringing
+        linked_motion_sensor: binary_sensor.front_doorbell_person
+        linked_battery_sensor: sensor.front_doorbell_battery
+        # Re-encode to what Apple Home requests: TCP avoids a ~3.5 s UDP fallback;
+        # 524x720 portrait @ 15 fps, bitrate capped by HA to Apple's request. Rollback: video_codec: copy, drop the rest.
+        video_codec: libx264
+        max_fps: 15
+        stream_source: "-rtsp_transport tcp -i rtsp://<bridge-addon-hostname>:8554/<DOORBELL_SERIAL> -vf scale=-2:720 -preset ultrafast -tune zerolatency -g 30"
+        support_audio: false
+        stream_count: 1
+
+  - name: Eufy Front Door Lock
+    port: 21081
+    mode: accessory
+    filter:
+      include_entities:
+        - lock.front_door
+    entity_config:
+      lock.front_door:
+        name: Front Door
+        linked_battery_sensor: sensor.front_door_battery
+
+  - name: Eufy Back Door Lock
+    port: 21082
+    mode: accessory
+    filter:
+      include_entities:
+        - lock.back_door
+    entity_config:
+      lock.back_door:
+        name: Back Door
+        linked_battery_sensor: sensor.back_door_battery
+
+  # NOTE: never rename a HomeKit instance (`name:`) after pairing — HA may treat it as a new accessory and the
+  # Apple Home pairing breaks. Change only the display `name:` under entity_config.
+  - name: Eufy Side Door Lock
+    port: 21083
+    mode: accessory
+    filter:
+      include_entities:
+        - lock.side_door
+    entity_config:
+      lock.side_door:
+        name: Side Door
+        linked_battery_sensor: sensor.side_door_battery
+
+  - name: Eufy Garage Lock
+    port: 21084
+    mode: accessory
+    filter:
+      include_entities:
+        - lock.garage_door_lock
+    entity_config:
+      lock.garage_door_lock:
+        name: Garage Door Lock
+        linked_battery_sensor: sensor.garage_door_lock_battery
+
+automation:
+  - id: eufy_locks_offline_alert
+    alias: Eufy - Locks & doorbell offline alert
+    description: Phone alert if the eufy-sdk locks or doorbell go unavailable (Apple Home would show No Response).
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - lock.front_door
+          - lock.back_door
+          - lock.side_door
+          - lock.garage_door_lock
+        to: unavailable
+        for: "00:05:00"
+      # Doorbell: 15 min so a short bridge restart doesn't alert
+      - trigger: state
+        entity_id: camera.front_doorbell
+        to: unavailable
+        for: "00:15:00"
+    actions:
+      - action: notify.mobile_app_your_phone
+        data:
+          title: Eufy device offline
+          message: >-
+            {{ trigger.to_state.name }} has been unavailable for 5 minutes. Apple Home will show
+            No Response. Check the "eufy-sdk bridge (local patch)" add-on and the eufy-sdk integration.

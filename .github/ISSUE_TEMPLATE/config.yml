@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Bug in the eufy-sdk library or bridge
+    url: https://github.com/mega-yfue/eufy-sdk/issues
+    about: Library/bridge bugs belong upstream.
+  - name: Bug in the ha-eufy-sdk integration
+    url: https://github.com/mega-yfue/ha-eufy-sdk/issues
+    about: Integration bugs belong upstream.

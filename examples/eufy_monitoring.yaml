@@ -1,0 +1,222 @@
+# Eufy safety-net monitors: bridge health, local patch overwritten, doorbell battery drain.
+# Alert-only: nothing here commands a lock or the doorbell, and nothing touches the HomeKit bridges.
+# Apple Home impact: none (they warn you before anyone sees "No Response" in the Home app).
+# Each check is a script with a test field so it can be exercised without breaking anything.
+
+input_boolean:
+  eufy_bridge_strike:
+    name: Eufy bridge unhealthy (first strike)
+    icon: mdi:alert-outline
+  eufy_bridge_alerted:
+    name: Eufy bridge alert sent
+    icon: mdi:bell-alert
+  eufy_patch_alerted:
+    name: Eufy lock patch alert sent
+    icon: mdi:bell-alert
+  eufy_doorbell_drain_alerted:
+    name: Eufy doorbell drain alert sent
+    icon: mdi:bell-alert
+
+input_text:
+  eufy_doorbell_battery_log:
+    name: Eufy doorbell battery log
+    icon: mdi:battery-clock
+    max: 255
+
+rest_command:
+  eufy_bridge_health:
+    url: "{{ url }}"
+    method: get
+    timeout: 10
+
+script:
+  # ── B1: bridge health ──────────────────────────────────────────────────────────────────────────────
+  eufy_bridge_health_check:
+    alias: Eufy - Bridge health check
+    mode: queued
+    fields:
+      url:
+        description: Health endpoint (override only for tests)
+        default: http://<bridge-addon-hostname>:3000/healthz
+      test:
+        description: Prefix notifications with TEST
+        default: false
+    sequence:
+      - action: rest_command.eufy_bridge_health
+        data:
+          url: "{{ url | default('http://<bridge-addon-hostname>:3000/healthz') }}"
+        response_variable: h
+        continue_on_error: true
+      - variables:
+          ok_resp: "{{ h is defined and h.status == 200 and h.content is mapping }}"
+          auth: "{{ h.content.auth.state if ok_resp else 'unreachable' }}"
+          push: "{{ (h.content.pushConnected | default(false)) if ok_resp else false }}"
+          healthy: "{{ auth == 'ok' and push }}"
+          urgent: "{{ auth in ['require_2fa', 'require_captcha', 'reauth'] }}"
+          prefix: "{{ 'TEST — ' if test | default(false) else '' }}"
+      - if:
+          - condition: template
+            value_template: "{{ healthy }}"
+        then:
+          - if:
+              - condition: state
+                entity_id: input_boolean.eufy_bridge_alerted
+                state: "on"
+            then:
+              - action: notify.mobile_app_your_phone
+                data:
+                  title: "{{ prefix }}Eufy bridge recovered"
+                  message: The eufy-sdk bridge is logged in and receiving live updates again.
+          - action: input_boolean.turn_off
+            target:
+              entity_id: [input_boolean.eufy_bridge_strike, input_boolean.eufy_bridge_alerted]
+        else:
+          - if:
+              - condition: template
+                value_template: "{{ not urgent and is_state('input_boolean.eufy_bridge_strike', 'off') }}"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.eufy_bridge_strike
+            else:
+              - if:
+                  - condition: state
+                    entity_id: input_boolean.eufy_bridge_alerted
+                    state: "off"
+                then:
+                  - action: notify.mobile_app_your_phone
+                    data:
+                      title: "{{ prefix }}Eufy bridge needs attention"
+                      message: >-
+                        Login state: {{ auth }}, live updates: {{ 'on' if push else 'off' }}. The Eufy locks and doorbell
+                        in Apple Home may not respond. Fix: Settings → Devices & Services → eufy-sdk (re-auth / captcha),
+                        or restart the "eufy-sdk bridge (local patch)" add-on.
+                  - action: input_boolean.turn_on
+                    target:
+                      entity_id: [input_boolean.eufy_bridge_strike, input_boolean.eufy_bridge_alerted]
+
+  # ── B2: lock patch present ─────────────────────────────────────────────────────────────────────────
+  eufy_patch_check:
+    alias: Eufy - Lock patch check
+    mode: queued
+    fields:
+      simulate_missing:
+        description: Pretend the patch is missing (test)
+        default: false
+    sequence:
+      - variables:
+          lock_state: "{{ states('lock.front_door') }}"
+          missing: >-
+            {{ simulate_missing | default(false)
+               or (lock_state not in ['unavailable', 'unknown'] and state_attr('lock.front_door', 'local_patch') is none) }}
+          prefix: "{{ 'TEST — ' if simulate_missing | default(false) else '' }}"
+      - if:
+          - condition: template
+            value_template: "{{ missing }}"
+        then:
+          - if:
+              - condition: state
+                entity_id: input_boolean.eufy_patch_alerted
+                state: "off"
+            then:
+              - action: notify.mobile_app_your_phone
+                data:
+                  title: "{{ prefix }}Eufy lock fix was overwritten"
+                  message: >-
+                    An eufy-sdk update replaced the local fixes (lock.py: locks may briefly show unconfirmed states; entity.py: the doorbell may go No Response after quiet hours).
+                    Reapply the local lock.py / entity.py patch.
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.eufy_patch_alerted
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.eufy_patch_alerted
+
+  # ── B3: doorbell battery trend ─────────────────────────────────────────────────────────────────────
+  eufy_doorbell_battery_check:
+    alias: Eufy - Doorbell battery trend check
+    mode: queued
+    fields:
+      simulate_drop:
+        description: Add a fake 15-point drop (test)
+        default: false
+    sequence:
+      - variables:
+          now_ts: "{{ as_timestamp(now()) | int }}"
+          cur: "{{ states('sensor.front_doorbell_battery') | float(-1) }}"
+          # Parse inside one template: a separate "raw" variable would already be auto-converted to a list
+          log: >-
+            {% set r = states('input_text.eufy_doorbell_battery_log') %}
+            {{ r | from_json(default=[]) if r not in ['unknown', 'unavailable', ''] else [] }}
+          kept: >-
+            {% set ns = namespace(o=[]) %}
+            {% for e in log if (now_ts - (e[0] | int)) <= 3 * 3600 %}{% set ns.o = ns.o + [[e[0] | int, e[1] | float]] %}{% endfor %}
+            {{ ((ns.o + [[now_ts, cur]]) if cur >= 0 else ns.o)[-4:] }}
+          peak: >-
+            {% set ns = namespace(m=cur) %}{% for e in kept %}{% if e[1] > ns.m %}{% set ns.m = e[1] %}{% endif %}{% endfor %}{{ ns.m }}
+          drop: "{{ (peak - cur) + (15 if simulate_drop | default(false) else 0) }}"
+          prefix: "{{ 'TEST — ' if simulate_drop | default(false) else '' }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.eufy_doorbell_battery_log
+        data:
+          value: "{{ kept | to_json }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ cur >= 0 and drop >= 10 and is_state('input_boolean.eufy_doorbell_drain_alerted', 'off') }}"
+            sequence:
+              - action: notify.mobile_app_your_phone
+                data:
+                  title: "{{ prefix }}Doorbell battery draining fast"
+                  message: >-
+                    Front Doorbell dropped {{ drop | round(0) | int }} points in the last 3 hours (now {{ cur | int }}%).
+                    Check for a stuck live view or heavy motion, and the wired power/chime.
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.eufy_doorbell_drain_alerted
+          - conditions:
+              - condition: template
+                value_template: "{{ drop < 5 }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.eufy_doorbell_drain_alerted
+
+automation:
+  - id: eufy_bridge_health_monitor
+    alias: Eufy - Bridge health monitor
+    description: Every 5 min; alerts after two failed checks (immediately for captcha/2FA/re-auth).
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    actions:
+      - action: script.eufy_bridge_health_check
+
+  - id: eufy_patch_monitor
+    alias: Eufy - Lock patch monitor
+    description: Checks the local lock fix after HA start, daily, and whenever the eufy-sdk integration version changes.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time
+        at: "09:00:00"
+      - trigger: state
+        entity_id: update.eufy_sdk_update
+        attribute: installed_version
+    actions:
+      - delay: "00:02:00"
+      - action: script.eufy_patch_check
+
+  - id: eufy_doorbell_battery_monitor
+    alias: Eufy - Doorbell battery trend monitor
+    description: Hourly; alerts if the doorbell drops 10+ points within 3 hours.
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "7"
+    actions:
+      - action: script.eufy_doorbell_battery_check

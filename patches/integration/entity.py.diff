@@ -1,0 +1,32 @@
+# Patch for ha-eufy-sdk custom_components/eufy_sdk/entity.py (v0.7.0) — (c) 2026 mega-yfue, MIT.
+--- a/custom_components/eufy_sdk/entity.py
++++ b/custom_components/eufy_sdk/entity.py
+@@ -237,6 +237,7 @@
+ _OFFLINE_WINDOW_STATION_MS = 30 * 60 * 1000
+ _OFFLINE_WINDOW_MAINS_CAMERA_MS = 30 * 60 * 1000
+ _OFFLINE_WINDOW_BATTERY_CAMERA_MS = 6 * 60 * 60 * 1000
++_LOCAL_PATCH_BATTERY_CAMERA_MAX_MS = 48 * 60 * 60 * 1000  # LOCAL PATCH 2026-11-26
+ 
+ 
+ def _staleness_window_ms(record: dict) -> int | None:
+@@ -291,7 +292,19 @@
+         if window is None:
+             return False
+         now = time.time() * 1000 if now_ms is None else now_ms
+-        return (now - last_seen) > window
++        stale = (now - last_seen) > window
++        # LOCAL PATCH: a battery
++        # doorbell can be quiet for 6+ h (e.g. overnight) while the cloud still reports it online.
++        # Going "unavailable" then shows No Response in Apple Home and can drop a ring. For battery
++        # cameras, stay available while deviceStatus is True, up to a 48 h hard limit.
++        if (
++            stale
++            and rec.get("codec") == "camera"
++            and rec.get("power") == "battery"
++            and rec.get("state", {}).get("deviceStatus") is not False
++        ):
++            return (now - last_seen) > _LOCAL_PATCH_BATTERY_CAMERA_MAX_MS
++        return stale
+ 
+     # No liveness facts at all: an older bridge — fall back to the legacy flag.
+     if availability is None:

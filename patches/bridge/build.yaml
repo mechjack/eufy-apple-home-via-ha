@@ -1,0 +1,3 @@
+build_from:
+  aarch64: ghcr.io/mega-yfue/aarch64-addon-eufy-sdk-bridge:0.8.2
+  amd64: ghcr.io/mega-yfue/amd64-addon-eufy-sdk-bridge:0.8.2
