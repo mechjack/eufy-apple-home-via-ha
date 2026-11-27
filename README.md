@@ -9,7 +9,9 @@ It stands entirely on the work of the **[eufy-sdk project by mega-yfue and contr
 credits and star their repos.
 
 > **Status:** running daily on one install since Nov 2026 (2× C30, 1× C33, 1× E330, 1× E340 battery doorbell, no
-> HomeBase; HA OS). Best-effort documentation — no support promised, but [contributions are very welcome](#call-for-collaboration).
+> HomeBase; HA OS). **Tested versions:** eufy-sdk bridge add-on **0.8.2** (ha-eufy-sdk-addon) with **eufy-sdk 0.5.0**,
+> integration **ha-eufy-sdk 0.7.0** — the local patches match exactly these; newer releases may already include fixes.
+> Best-effort documentation — no support promised, but [contributions are very welcome](#call-for-collaboration).
 
 ## Is this for you?
 
@@ -82,6 +84,11 @@ and code are in two upstream reports:
 Until these are handled upstream, they run as local patches (how-to in [`patches/README.md`](patches/README.md)).
 Result: commands reach the lock on the first try (~1–2 s); Apple Home shows unlock in ~2 s and lock in ~5–10 s; if the
 lock or the Eufy cloud later reports otherwise (e.g. a jam), HA switches to that and notifies you.
+
+> ⚠️ **Know the trade-off:** the lock's reply only proves it *received* the command — not that the bolt actually moved
+> (the reply carries no success code). The patch shows *Locked* ~5 s after that reply. If a door **jams silently** and
+> neither the lock nor the Eufy cloud reports a change, Apple Home can show **Locked when it isn't**. Waiting for real
+> confirmation instead is safer but means 1–2.5 minutes of "Locking…" with these locks — choose deliberately.
 
 **Safety nets** (alert-only, nothing controls a lock) — [`examples/eufy_monitoring.yaml`](examples/eufy_monitoring.yaml):
 bridge health every 5 min, locks/doorbell offline alerts, "local patch was overwritten by an update", doorbell battery drain.
